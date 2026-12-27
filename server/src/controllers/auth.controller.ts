@@ -376,7 +376,12 @@ export async function googleLogin(request: Request, response: Response) {
     return
   }
 
-  if (!payload?.sub || !payload.email || payload.email_verified !== true || !payload.name) {
+  const googleName =
+    payload?.name?.trim() ||
+    [payload?.given_name?.trim(), payload?.family_name?.trim()].filter(Boolean).join(' ').trim() ||
+    payload?.email?.split('@')[0]?.trim()
+
+  if (!payload?.sub || !payload.email || payload.email_verified !== true || !googleName) {
     response.status(401).json({
       success: false,
       data: null,
@@ -452,7 +457,7 @@ export async function googleLogin(request: Request, response: Response) {
     if (registrationPortal === 'Educator' || registrationPortal === 'Recruiter') {
       try {
         user = await User.create({
-          name: payload.name.trim().slice(0, 120),
+          name: googleName.slice(0, 120),
           email,
           googleId: payload.sub,
           emailVerified: true,
@@ -493,7 +498,7 @@ export async function googleLogin(request: Request, response: Response) {
     }
     try {
       user = await User.create({
-        name: payload.name.trim().slice(0, 120),
+        name: googleName.slice(0, 120),
         email,
         googleId: payload.sub,
         emailVerified: true,

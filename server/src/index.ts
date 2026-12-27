@@ -33,11 +33,25 @@ import notificationDeliveryRouter from './routes/notification-delivery.routes.js
 import 'dotenv/config'
 
 const app = express()
-const allowedOrigins = env.CLIENT_ORIGIN.split(',').map((origin) => origin.trim())
+const allowedOrigins = [
+  ...env.CLIENT_ORIGIN.split(',').map((origin) => origin.trim()),
+  'https://logictechsprout.pages.dev',
+].filter(Boolean)
 
 app.disable('x-powered-by')
 app.use(helmet())
-app.use(cors({ origin: allowedOrigins, credentials: true }))
+app.use(
+  cors({
+    credentials: true,
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true)
+        return
+      }
+      callback(null, false)
+    },
+  }),
+)
 app.use(express.json({ limit: '1mb' }))
 app.use(cookieParser())
 app.use(sanitizeRequest)

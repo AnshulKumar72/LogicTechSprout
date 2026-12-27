@@ -6,7 +6,7 @@ export const api = axios.create({
     (import.meta.env.DEV ? 'http://localhost:4000/api/v1' : '/api/v1'),
   withCredentials: true,
   headers: { 'Content-Type': 'application/json' },
-  timeout: 15_000,
+  timeout: 60_000,
 })
 
 let refreshPromise: Promise<boolean> | null = null
@@ -35,7 +35,7 @@ api.interceptors.response.use(undefined, async (error: unknown) => {
       .post<ApiResponse<{ user: AuthUser }>>(
         `${api.defaults.baseURL}/auth/refresh`,
         {},
-        { withCredentials: true, timeout: 15_000 },
+        { withCredentials: true, timeout: 60_000 },
       )
       .then(() => true)
       .catch(() => {

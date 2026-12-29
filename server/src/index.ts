@@ -3,6 +3,7 @@ import cors from 'cors'
 import express from 'express'
 import fs from 'node:fs'
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
 import helmet from 'helmet'
 import mongoose from 'mongoose'
@@ -34,6 +35,30 @@ import 'dotenv/config'
 
 const app = express()
 app.set('trust proxy', 1)
+app.use((request, response, next) => {
+  const headerRequestId = request.header('x-request-id')
+  const requestId =
+    headerRequestId && headerRequestId.length <= 64 ? headerRequestId : randomUUID()
+  request.requestId = requestId
+  response.setHeader('x-request-id', requestId)
+  next()
+})
+app.use((request, response, next) => {
+  const startedAt = Date.now()
+  response.on('finish', () => {
+    if (request.originalUrl.startsWith('/api/v1')) {
+      console.info('API request completed', {
+        requestId: request.requestId,
+        method: request.method,
+        path: request.originalUrl.split('?')[0],
+        contentType: request.header('content-type') ?? 'none',
+        status: response.statusCode,
+        durationMs: Date.now() - startedAt,
+      })
+    }
+  })
+  next()
+})
 const allowedOrigins = [
   ...env.CLIENT_ORIGIN.split(',').map((origin) => origin.trim()),
   'https://logictechsprout.pages.dev',

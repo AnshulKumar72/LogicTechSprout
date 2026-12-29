@@ -94,7 +94,17 @@ async function sendVerificationEmail(user: UserDocument) {
   try {
     sent = await sendEmailVerificationCode(user.email, code)
   } catch (error) {
-    console.error('Email verification delivery failed:', error)
+    const safeError =
+      typeof error === 'object' && error !== null
+        ? {
+            name: 'name' in error ? error.name : undefined,
+            code: 'code' in error ? error.code : undefined,
+            message: 'message' in error ? error.message : undefined,
+            responseCode: 'responseCode' in error ? error.responseCode : undefined,
+            command: 'command' in error ? error.command : undefined,
+          }
+        : { message: String(error) }
+    console.error('Email verification delivery failed:', safeError)
   }
   return { sent }
 }
@@ -810,13 +820,21 @@ export async function resendEmailVerificationByEmail(request: Request, response:
     '+emailVerificationTokenHash +emailVerificationExpires +emailVerificationSentAt',
   )
   const now = Date.now()
-  if (
+  const canSend =
     user &&
     user.emailVerified === false &&
     user.status !== 'Banned' &&
     !isVerificationResendCoolingDown(user, now)
-  ) {
-    await sendVerificationEmail(user)
+  if (canSend) {
+    const verification = await sendVerificationEmail(user)
+    if (!verification.sent) {
+      response.status(503).json({
+        success: false,
+        data: null,
+        message: 'The verification email could not be sent. Please try again later.',
+      })
+      return
+    }
   }
   response.json({
     success: true,
@@ -845,7 +863,27 @@ export async function forgotPassword(request: Request, response: Response) {
     const resetUrl = new URL('/reset-password', env.FRONTEND_URL)
     resetUrl.searchParams.set('email', user.email)
     resetUrl.searchParams.set('token', token)
-    await sendPasswordResetEmail(user.email, resetUrl.toString())
+    try {
+      await sendPasswordResetEmail(user.email, resetUrl.toString())
+    } catch (error) {
+      const safeError =
+        typeof error === 'object' && error !== null
+          ? {
+              name: 'name' in error ? error.name : undefined,
+              code: 'code' in error ? error.code : undefined,
+              message: 'message' in error ? error.message : undefined,
+              responseCode: 'responseCode' in error ? error.responseCode : undefined,
+              command: 'command' in error ? error.command : undefined,
+            }
+          : { message: String(error) }
+      console.error('Password reset email delivery failed:', safeError)
+      response.status(503).json({
+        success: false,
+        data: null,
+        message: 'Password reset email could not be sent. Please try again later.',
+      })
+      return
+    }
   }
 
   response.json({

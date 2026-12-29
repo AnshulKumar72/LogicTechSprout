@@ -44,7 +44,21 @@ export async function sendEmail(message: EmailMessage) {
     env.SMTP_USER
       ? `TechSprout <${env.SMTP_USER}>`
       : env.MAIL_FROM
-  await transporter.sendMail({ from, ...message })
+  await transporter.verify()
+  const result = await transporter.sendMail({ from, ...message })
+  const accepted = Array.isArray(result.accepted) ? result.accepted : []
+  const rejected = Array.isArray(result.rejected) ? result.rejected : []
+  console.info('SMTP delivery result', {
+    subject: message.subject,
+    acceptedCount: accepted.length,
+    rejectedCount: rejected.length,
+    messageId: result.messageId,
+  })
+  if (accepted.length === 0 || rejected.length > 0) {
+    throw new Error(
+      `SMTP delivery was not accepted.${rejected.length ? ` Rejected recipients: ${rejected.length}.` : ''}`,
+    )
+  }
   return true
 }
 

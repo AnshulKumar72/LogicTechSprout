@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { rateLimit } from 'express-rate-limit'
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
 import {
   currentUser,
   forgotPassword,
@@ -33,6 +33,7 @@ const createAuthRateLimit = (message: string) =>
     limit: 10,
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: (request) => ipKeyGenerator(request.ip ?? 'unknown'),
     handler: (_request, response) => {
       response.status(429).json({ success: false, data: null, message })
     },

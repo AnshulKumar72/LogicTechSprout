@@ -3,7 +3,7 @@ import cors from 'cors'
 import express from 'express'
 import fs from 'node:fs'
 import path from 'node:path'
-import { rateLimit } from 'express-rate-limit'
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
 import helmet from 'helmet'
 import mongoose from 'mongoose'
 import swaggerUi from 'swagger-ui-express'
@@ -73,6 +73,7 @@ app.use(
     limit: 180,
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: (request) => ipKeyGenerator(request.ip ?? 'unknown'),
     handler: (_request, response) => {
       response
         .status(429)

@@ -34,11 +34,31 @@ const loginLockDurationMs = 10 * 60 * 1000
 const emailVerificationResendDelayMs = 60 * 1000
 const emailVerificationAttemptLimit = 5
 
+function fallbackName(email: string) {
+  const localPart = email.split('@')[0]?.replace(/[._+-]+/g, ' ').replace(/\s+/g, ' ').trim()
+  if (!localPart) return 'TechSprout User'
+  return localPart
+    .split(' ')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ')
+}
+
+async function ensureUserName(user: UserDocument) {
+  if (user.name?.trim()) return
+  const name = fallbackName(user.email)
+  await User.updateOne({ _id: user._id }, { $set: { name } })
+  user.name = name
+}
+
 async function issueSession(user: UserDocument, response: Response, rememberMe = true) {
   const accessToken = createAccessToken(user)
   const refreshToken = createRefreshToken(user)
-  user.refreshTokenHash = hashToken(refreshToken)
-  await user.save()
+  const refreshTokenHash = hashToken(refreshToken)
+  await User.updateOne(
+    { _id: user._id },
+    { $set: { refreshTokenHash, ...(user.lastLogin ? { lastLogin: user.lastLogin } : {}) } },
+  )
+  user.refreshTokenHash = refreshTokenHash
   response.cookie(accessCookieName, accessToken, accessCookieOptions)
   response.cookie(
     refreshCookieName,
@@ -54,7 +74,17 @@ async function createEmailVerificationCode(user: UserDocument) {
   user.emailVerificationExpires = new Date(Date.now() + 10 * 60 * 1000)
   user.emailVerificationSentAt = new Date()
   user.emailVerificationAttempts = 0
-  await user.save()
+  await User.updateOne(
+    { _id: user._id },
+    {
+      $set: {
+        emailVerificationTokenHash: user.emailVerificationTokenHash,
+        emailVerificationExpires: user.emailVerificationExpires,
+        emailVerificationSentAt: user.emailVerificationSentAt,
+        emailVerificationAttempts: user.emailVerificationAttempts,
+      },
+    },
+  )
   return code
 }
 
@@ -328,6 +358,7 @@ export async function login(request: Request, response: Response) {
     return
   }
 
+  await ensureUserName(user)
   user.lastLogin = new Date()
   const data = await issueSession(user, response, rememberMe)
   response.json({ success: true, data, message: 'You are signed in.' })
@@ -546,6 +577,7 @@ export async function googleLogin(request: Request, response: Response) {
     return
   }
 
+  await ensureUserName(user)
   user.googleId = payload.sub
   user.emailVerified = true
   user.lastLogin = new Date()
@@ -720,7 +752,15 @@ export async function verifyEmail(request: Request, response: Response) {
   const completion = getProfileCompletion(verifiedUser)
   verifiedUser.profileCompleted = completion.profileCompleted
   verifiedUser.profileCompletionPercentage = completion.profileCompletionPercentage
-  await verifiedUser.save()
+  await User.updateOne(
+    { _id: verifiedUser._id },
+    {
+      $set: {
+        profileCompleted: verifiedUser.profileCompleted,
+        profileCompletionPercentage: verifiedUser.profileCompletionPercentage,
+      },
+    },
+  )
   response.json({
     success: true,
     data: { user: serializeUser(verifiedUser) },
@@ -788,10 +828,19 @@ export async function forgotPassword(request: Request, response: Response) {
   const { email } = request.body as { email: string }
   const user = await User.findOne({ email }).select('+passwordResetTokenHash +passwordResetExpires')
   if (user && user.status === 'Active') {
+    await ensureUserName(user)
     const token = randomBytes(32).toString('hex')
     user.passwordResetTokenHash = hashToken(token)
     user.passwordResetExpires = new Date(Date.now() + 15 * 60 * 1000)
-    await user.save()
+    await User.updateOne(
+      { _id: user._id },
+      {
+        $set: {
+          passwordResetTokenHash: user.passwordResetTokenHash,
+          passwordResetExpires: user.passwordResetExpires,
+        },
+      },
+    )
 
     const resetUrl = new URL('/reset-password', env.FRONTEND_URL)
     resetUrl.searchParams.set('email', user.email)
@@ -833,7 +882,17 @@ export async function resetPassword(request: Request, response: Response) {
   user.passwordResetTokenHash = undefined
   user.passwordResetExpires = undefined
   user.refreshTokenHash = undefined
-  await user.save()
+  await User.updateOne(
+    { _id: user._id },
+    {
+      $set: { passwordHash: user.passwordHash, emailVerified: true },
+      $unset: {
+        passwordResetTokenHash: 1,
+        passwordResetExpires: 1,
+        refreshTokenHash: 1,
+      },
+    },
+  )
   response.clearCookie(accessCookieName, accessCookieOptions)
   response.clearCookie(refreshCookieName, refreshCookieOptions)
 

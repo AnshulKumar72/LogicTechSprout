@@ -77,9 +77,15 @@ export function getProfileCompletion(user: {
 }
 
 export function serializeUser(user: UserDocument) {
+  const fallbackName =
+    user.email
+      .split('@')[0]
+      ?.replace(/[._+-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim() || 'TechSprout User'
   return {
     id: user.id,
-    name: user.name,
+    name: user.name?.trim() || fallbackName,
     email: user.email,
     role: user.role,
     status: user.status,

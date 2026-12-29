@@ -33,6 +33,7 @@ import notificationDeliveryRouter from './routes/notification-delivery.routes.js
 import 'dotenv/config'
 
 const app = express()
+app.set('trust proxy', 1)
 const allowedOrigins = [
   ...env.CLIENT_ORIGIN.split(',').map((origin) => origin.trim()),
   'https://logictechsprout.pages.dev',

@@ -38,7 +38,13 @@ export async function sendEmail(message: EmailMessage) {
     secure: env.SMTP_PORT === 465,
     auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASSWORD } : undefined,
   })
-  await transporter.sendMail({ from: env.MAIL_FROM, ...message })
+  const from =
+    env.MAIL_FROM === 'TechSprout <hello@techsprout.in>' &&
+    env.SMTP_HOST === 'smtp.gmail.com' &&
+    env.SMTP_USER
+      ? `TechSprout <${env.SMTP_USER}>`
+      : env.MAIL_FROM
+  await transporter.sendMail({ from, ...message })
   return true
 }
 

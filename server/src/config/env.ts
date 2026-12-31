@@ -27,6 +27,11 @@ const environmentSchema = z.object({
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_USER: z.string().optional(),
   SMTP_PASSWORD: z.string().optional(),
+  RESEND_API_KEY: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value ? value : undefined)),
   MAIL_FROM: z.string().default('TechSprout <hello@techsprout.in>'),
 })
 
@@ -43,6 +48,9 @@ if (
   )
 }
 
-if (env.NODE_ENV === 'production' && (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASSWORD)) {
-  throw new Error('Production deployments must configure SMTP_HOST, SMTP_USER, and SMTP_PASSWORD.')
+const hasSmtpConfiguration = Boolean(env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASSWORD)
+if (env.NODE_ENV === 'production' && !env.RESEND_API_KEY && !hasSmtpConfiguration) {
+  throw new Error(
+    'Production deployments must configure RESEND_API_KEY or SMTP_HOST, SMTP_USER, and SMTP_PASSWORD.',
+  )
 }

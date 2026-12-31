@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import nodemailer from 'nodemailer'
 import { env } from '../config/env.js'
 import { SystemSetting } from '../models/system.model.js'
@@ -8,6 +9,53 @@ type EmailMessage = {
   text: string
   html: string
   attachments?: { filename: string; path: string }[]
+}
+
+async function sendWithResend(message: EmailMessage) {
+  const attachments = await Promise.all(
+    (message.attachments ?? []).map(async ({ filename, path }) => ({
+      filename,
+      content: (await readFile(path)).toString('base64'),
+    })),
+  )
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${env.RESEND_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from: env.MAIL_FROM,
+      to: [message.to],
+      subject: message.subject,
+      text: message.text,
+      html: message.html,
+      ...(attachments.length ? { attachments } : {}),
+    }),
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (!response.ok) {
+    await response.text()
+    throw new Error(`Resend rejected email (HTTP ${response.status}).`)
+  }
+
+  const result: unknown = await response.json()
+  if (
+    typeof result !== 'object' ||
+    result === null ||
+    !('id' in result) ||
+    typeof result.id !== 'string' ||
+    !result.id
+  ) {
+    throw new Error('Resend did not confirm email acceptance.')
+  }
+
+  console.info('Email delivery result', {
+    provider: 'resend',
+    subject: message.subject,
+    messageId: result.id,
+  })
+  return true
 }
 
 function escapeHtml(value: string) {
@@ -24,6 +72,8 @@ function escapeHtml(value: string) {
 }
 
 export async function sendEmail(message: EmailMessage) {
+  if (env.RESEND_API_KEY) return sendWithResend(message)
+
   if (!env.SMTP_HOST) {
     if (env.NODE_ENV === 'production') {
       throw new Error('SMTP must be configured to send email in production.')

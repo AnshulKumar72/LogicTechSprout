@@ -20,10 +20,74 @@ import { NotificationDelivery } from '../src/models/notification-delivery.model.
 import { User } from '../src/models/user.model.js'
 import { getAuthCookieOptions, login } from '../src/controllers/auth.controller.js'
 import { resolveEmailAttachments } from '../src/services/reliable-notifications.js'
+import { sendEmail } from '../src/services/mailer.js'
 import { serveFrontend } from '../src/config/frontend-static.js'
 import { listingOwnerScope, listingRecordFilter } from '../src/services/listing-ownership.js'
 import { assertSeedAllowed } from '../src/seed/seed-safety.js'
 import { registerSchema, verifyEmailSchema } from '../src/validators/auth.validators.js'
+import { env } from '../src/config/env.js'
+
+test('Resend delivers email through its HTTPS API, including attachments', async () => {
+  const originalApiKey = env.RESEND_API_KEY
+  const originalFetch = globalThis.fetch
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'techsprout-mailer-'))
+  const attachmentPath = path.join(directory, 'offer.pdf')
+  await fs.writeFile(attachmentPath, 'test-pdf')
+  env.RESEND_API_KEY = 're_test_key'
+  let requestBody: Record<string, unknown> | undefined
+  globalThis.fetch = async (input, init) => {
+    assert.equal(String(input), 'https://api.resend.com/emails')
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer re_test_key')
+    requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return Response.json({ id: 'resend-message-id' })
+  }
+
+  try {
+    const sent = await sendEmail({
+      to: 'person@example.com',
+      subject: 'Test email',
+      text: 'Test body',
+      html: '<p>Test body</p>',
+      attachments: [{ filename: 'offer.pdf', path: attachmentPath }],
+    })
+
+    assert.equal(sent, true)
+    assert.deepEqual(requestBody, {
+      from: env.MAIL_FROM,
+      to: ['person@example.com'],
+      subject: 'Test email',
+      text: 'Test body',
+      html: '<p>Test body</p>',
+      attachments: [{ filename: 'offer.pdf', content: Buffer.from('test-pdf').toString('base64') }],
+    })
+  } finally {
+    env.RESEND_API_KEY = originalApiKey
+    globalThis.fetch = originalFetch
+    await fs.rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('Resend HTTP errors fail email delivery explicitly', async () => {
+  const originalApiKey = env.RESEND_API_KEY
+  const originalFetch = globalThis.fetch
+  env.RESEND_API_KEY = 're_test_key'
+  globalThis.fetch = async () => new Response('rejected', { status: 422 })
+
+  try {
+    await assert.rejects(
+      sendEmail({
+        to: 'person@example.com',
+        subject: 'Test email',
+        text: 'Test body',
+        html: '<p>Test body</p>',
+      }),
+      /Resend rejected email \(HTTP 422\)/,
+    )
+  } finally {
+    env.RESEND_API_KEY = originalApiKey
+    globalThis.fetch = originalFetch
+  }
+})
 
 test('production frontend serves dist assets and SPA routes without exposing development files', async (context) => {
   const distDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'techsprout-dist-'))

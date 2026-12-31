@@ -593,7 +593,11 @@ export function AuthPage() {
         toast.success('Welcome back!')
         navigate(postLoginPath(signedInUser), { replace: true })
       } catch (error) {
-        toast.error(getApiError(error))
+        const message = getApiError(error)
+        toast.error(message)
+        if (message.toLowerCase().includes('verify your email address')) {
+          navigate(`/verify-email?email=${encodeURIComponent(email)}`)
+        }
       }
     },
   )

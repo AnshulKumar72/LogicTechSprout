@@ -787,6 +787,21 @@ async function seedPlatformData(users: Awaited<ReturnType<typeof seedUsers>>) {
       { $set: { value: true } },
       { upsert: true },
     ),
+    SystemSetting.updateOne(
+      { key: 'studentPortalEnabled' },
+      { $set: { value: true } },
+      { upsert: true },
+    ),
+    SystemSetting.updateOne(
+      { key: 'educatorPortalEnabled' },
+      { $set: { value: true } },
+      { upsert: true },
+    ),
+    SystemSetting.updateOne(
+      { key: 'recruiterPortalEnabled' },
+      { $set: { value: true } },
+      { upsert: true },
+    ),
     SystemSetting.updateOne({ key: 'jobsModule' }, { $set: { value: true } }, { upsert: true }),
     SystemSetting.updateOne({ key: 'eventsModule' }, { $set: { value: true } }, { upsert: true }),
     SystemSetting.updateOne({ key: 'notifications' }, { $set: { value: true } }, { upsert: true }),

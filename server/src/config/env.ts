@@ -10,7 +10,9 @@ const environmentSchema = z.object({
     .default(Number(process.env.PORT) || 4000),
   CLIENT_ORIGIN: z.string().default('http://localhost:5173'),
   FRONTEND_URL: z.string().default('http://localhost:5173'),
-  COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+  COOKIE_SAME_SITE: z
+    .enum(['lax', 'strict', 'none'])
+    .default(process.env.NODE_ENV === 'production' ? 'none' : 'lax'),
   MONGODB_URI: z.string().default('mongodb://127.0.0.1:27017/techsprout'),
   GOOGLE_CLIENT_ID: z.string().trim().optional(),
   JWT_ACCESS_SECRET: z

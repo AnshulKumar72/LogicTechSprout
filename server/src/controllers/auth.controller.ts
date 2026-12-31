@@ -15,24 +15,31 @@ import { createAccessToken, createRefreshToken } from '../services/tokens.js'
 const googleClient = new OAuth2Client()
 const accessCookieName = 'techsproutAccess'
 const refreshCookieName = 'techsproutRefresh'
-const accessCookieOptions = {
-  httpOnly: true,
-  secure: env.NODE_ENV === 'production',
-  sameSite: env.COOKIE_SAME_SITE,
-  path: '/api/v1',
-  maxAge: 15 * 60 * 1000,
-}
-const refreshCookieOptions = {
-  httpOnly: true,
-  secure: env.NODE_ENV === 'production',
-  sameSite: env.COOKIE_SAME_SITE,
-  path: '/api/v1/auth',
-}
 const refreshCookieMaxAge = 7 * 24 * 60 * 60 * 1000
 const loginFailureLimit = 3
 const loginLockDurationMs = 10 * 60 * 1000
 const emailVerificationResendDelayMs = 60 * 1000
 const emailVerificationAttemptLimit = 5
+
+export function getAuthCookieOptions(secureRequest: boolean) {
+  const secure = env.NODE_ENV === 'production' || secureRequest
+  const sameSite = secure ? 'none' : env.COOKIE_SAME_SITE
+  return {
+    access: {
+      httpOnly: true,
+      secure,
+      sameSite,
+      path: '/api/v1',
+      maxAge: 15 * 60 * 1000,
+    },
+    refresh: {
+      httpOnly: true,
+      secure,
+      sameSite,
+      path: '/api/v1/auth',
+    },
+  }
+}
 
 function fallbackName(email: string) {
   const localPart = email.split('@')[0]?.replace(/[._+-]+/g, ' ').replace(/\s+/g, ' ').trim()
@@ -50,7 +57,12 @@ async function ensureUserName(user: UserDocument) {
   user.name = name
 }
 
-async function issueSession(user: UserDocument, response: Response, rememberMe = true) {
+async function issueSession(
+  user: UserDocument,
+  request: Request,
+  response: Response,
+  rememberMe = true,
+) {
   const accessToken = createAccessToken(user)
   const refreshToken = createRefreshToken(user)
   const refreshTokenHash = hashToken(refreshToken)
@@ -59,11 +71,12 @@ async function issueSession(user: UserDocument, response: Response, rememberMe =
     { $set: { refreshTokenHash, ...(user.lastLogin ? { lastLogin: user.lastLogin } : {}) } },
   )
   user.refreshTokenHash = refreshTokenHash
-  response.cookie(accessCookieName, accessToken, accessCookieOptions)
+  const cookieOptions = getAuthCookieOptions(request.secure)
+  response.cookie(accessCookieName, accessToken, cookieOptions.access)
   response.cookie(
     refreshCookieName,
     refreshToken,
-    rememberMe ? { ...refreshCookieOptions, maxAge: refreshCookieMaxAge } : refreshCookieOptions,
+    rememberMe ? { ...cookieOptions.refresh, maxAge: refreshCookieMaxAge } : cookieOptions.refresh,
   )
   return { user: serializeUser(user) }
 }
@@ -370,7 +383,7 @@ export async function login(request: Request, response: Response) {
 
   await ensureUserName(user)
   user.lastLogin = new Date()
-  const data = await issueSession(user, response, rememberMe)
+  const data = await issueSession(user, request, response, rememberMe)
   response.json({ success: true, data, message: 'You are signed in.' })
 }
 
@@ -594,11 +607,12 @@ export async function googleLogin(request: Request, response: Response) {
   if (!user.avatar && payload.picture) user.avatar = payload.picture
   user.emailVerificationTokenHash = undefined
   user.emailVerificationExpires = undefined
-  const data = await issueSession(user, response)
+  const data = await issueSession(user, request, response)
   response.json({ success: true, data, message: 'You are signed in with Google.' })
 }
 
 export async function refresh(request: Request, response: Response) {
+  const cookieOptions = getAuthCookieOptions(request.secure)
   const refreshToken = request.cookies?.[refreshCookieName] as string | undefined
   if (!refreshToken) {
     response
@@ -611,8 +625,8 @@ export async function refresh(request: Request, response: Response) {
   try {
     const decoded = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET)
     if (typeof decoded === 'string' || typeof decoded.sub !== 'string') {
-      response.clearCookie(refreshCookieName, refreshCookieOptions)
-      response.clearCookie(accessCookieName, accessCookieOptions)
+      response.clearCookie(refreshCookieName, cookieOptions.refresh)
+      response.clearCookie(accessCookieName, cookieOptions.access)
       response
         .status(401)
         .json({ success: false, data: null, message: 'The refresh session is invalid.' })
@@ -620,8 +634,8 @@ export async function refresh(request: Request, response: Response) {
     }
     subject = decoded.sub
   } catch {
-    response.clearCookie(refreshCookieName, refreshCookieOptions)
-    response.clearCookie(accessCookieName, accessCookieOptions)
+    response.clearCookie(refreshCookieName, cookieOptions.refresh)
+    response.clearCookie(accessCookieName, cookieOptions.access)
     response
       .status(401)
       .json({ success: false, data: null, message: 'The refresh session is invalid or expired.' })
@@ -635,25 +649,26 @@ export async function refresh(request: Request, response: Response) {
     user.emailVerified === false ||
     !refreshTokenMatches(user.refreshTokenHash, refreshToken)
   ) {
-    response.clearCookie(refreshCookieName, refreshCookieOptions)
-    response.clearCookie(accessCookieName, accessCookieOptions)
+    response.clearCookie(refreshCookieName, cookieOptions.refresh)
+    response.clearCookie(accessCookieName, cookieOptions.access)
     response
       .status(401)
       .json({ success: false, data: null, message: 'The refresh session is no longer valid.' })
     return
   }
 
-  response.cookie(accessCookieName, createAccessToken(user), accessCookieOptions)
+  response.cookie(accessCookieName, createAccessToken(user), cookieOptions.access)
   const data = { user: serializeUser(user) }
   response.json({ success: true, data, message: 'Your session has been refreshed.' })
 }
 
 export async function logout(request: Request, response: Response) {
+  const cookieOptions = getAuthCookieOptions(request.secure)
   if (request.auth) {
     await User.findByIdAndUpdate(request.auth.userId, { $unset: { refreshTokenHash: 1 } })
   }
-  response.clearCookie(refreshCookieName, refreshCookieOptions)
-  response.clearCookie(accessCookieName, accessCookieOptions)
+  response.clearCookie(refreshCookieName, cookieOptions.refresh)
+  response.clearCookie(accessCookieName, cookieOptions.access)
   response.json({ success: true, data: null, message: 'You have been signed out.' })
 }
 
@@ -931,8 +946,9 @@ export async function resetPassword(request: Request, response: Response) {
       },
     },
   )
-  response.clearCookie(accessCookieName, accessCookieOptions)
-  response.clearCookie(refreshCookieName, refreshCookieOptions)
+  const cookieOptions = getAuthCookieOptions(request.secure)
+  response.clearCookie(accessCookieName, cookieOptions.access)
+  response.clearCookie(refreshCookieName, cookieOptions.refresh)
 
   response.json({
     success: true,

@@ -18,7 +18,7 @@ import { InternshipEvaluation } from '../src/models/internship-evaluation.model.
 import { Certificate } from '../src/models/certificate.model.js'
 import { NotificationDelivery } from '../src/models/notification-delivery.model.js'
 import { User } from '../src/models/user.model.js'
-import { login } from '../src/controllers/auth.controller.js'
+import { getAuthCookieOptions, login } from '../src/controllers/auth.controller.js'
 import { resolveEmailAttachments } from '../src/services/reliable-notifications.js'
 import { serveFrontend } from '../src/config/frontend-static.js'
 import { listingOwnerScope, listingRecordFilter } from '../src/services/listing-ownership.js'
@@ -344,6 +344,15 @@ test('email verification accepts only a six-digit OTP or a legacy secure token',
     verifyEmailSchema.safeParse({ email, code: '123456', token: 'a'.repeat(64) }).success,
     false,
   )
+})
+
+test('auth cookies use Secure and SameSite=None for HTTPS requests', () => {
+  const cookieOptions = getAuthCookieOptions(true)
+
+  assert.equal(cookieOptions.access.secure, true)
+  assert.equal(cookieOptions.access.sameSite, 'none')
+  assert.equal(cookieOptions.refresh.secure, true)
+  assert.equal(cookieOptions.refresh.sameSite, 'none')
 })
 
 test('users can persist unverified status and login lockout expiry', async () => {
